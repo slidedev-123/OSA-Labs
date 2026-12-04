@@ -1,6 +1,6 @@
 Lab 7 — CLI dojo
 
-Pair: Tair + Robert, started 15:00, finished 16:00
+Pair: Tair + Robert, started 16:10, finished 17:00
 
 Everything was done in the Command Prompt on the Windows guest, with no graphical tools. Working folder: C:\dojo.
 
@@ -24,7 +24,7 @@ Everything was done in the Command Prompt on the Windows guest, with no graphica
 
 9	MAC address	getmac /v	16:36
 
-10	Ping the default gateway twice	ping -n 2 10.0.2.2	TODO
+10	Ping the default gateway twice	ping -n 2 10.0.2.2	16:36
 
 11	IP of ubuntu.com and the DNS server that answered	nslookup ubuntu.com	16:37
 
@@ -42,9 +42,9 @@ Everything was done in the Command Prompt on the Windows guest, with no graphica
 
 18	When the machine last booted	systeminfo | findstr /c:"System Boot Time"	16:43
 
-19	Mirror C:\dojo to C:\dojocopy, skip *.txt, write a log	robocopy C:\dojo C:\dojocopy /MIR /XF *.txt /LOG:%USERPROFILE%\robocopy_dojo.log	TODO
+19	Mirror C:\dojo to C:\dojocopy, skip *.txt, write a log	robocopy C:\dojo C:\dojocopy /MIR /XF *.txt /LOG:%USERPROFILE%\robocopy_dojo.log	16:48
 
-20	Check protected system files without repairing (Administrator)	sfc /verifyonly	TODO
+20	Check protected system files without repairing (Administrator)	sfc /verifyonly	16:50
 
 #Results
 
@@ -62,7 +62,7 @@ Everything was done in the Command Prompt on the Windows guest, with no graphica
 
 18: last boot was 12/4/2026, 3:42:44 PM.
 
-20: TODO — what sfc /verifyonly printed, and what that means.
+20: scans Windows system files for corruption and prints whether any integrity violations were found without actually repairing them. — what sfc means.
 
 #Read the help
 17: forfiles /? — the /d switch. A plain number such as -7 selects files older than that many days (modified on or before today minus 7). To get files changed in the last 7 days I used /d +11/27/2026: the + means "on or after", and the date format is MM/dd/yyyy.
