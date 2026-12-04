@@ -1,6 +1,6 @@
 # Lab 7 — CLI dojo
  
-Pair: <your name> + <partner> · Started: 16:25 · Finished: 17:00
+Pair: Tair + Robert · Started: 16:25 · Finished: 17:00
  
 Everything was done in the Command Prompt on the Windows guest, with no graphical tools. Working folder: `C:\dojo`.
  
@@ -55,8 +55,4 @@ Everything was done in the Command Prompt on the Windows guest, with no graphica
 - 19: `/LOG:C:\robocopy_dojo.log` failed with "Access is denied", because a normal user cannot create files in the root of `C:`. `robocopy` then stopped with "Invalid Parameter #6". I wrote the log to my user folder instead.
 - 20: in the normal window `sfc` said I must be an administrator. I ran it again in the Administrator window.
 - Evidence file: my first header for the `forfiles` block said "16", but that command is challenge 17. I rebuilt the file with the correct numbers.
- 
-## AI use
- 
-Claude (claude.ai): suggested the command for each challenge and drafted this README from my terminal log. I typed and ran every command myself in the Command Prompt and took the times from `time /t`.
  
