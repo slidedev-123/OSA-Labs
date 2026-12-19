@@ -47,14 +47,14 @@ Rows are in the order the commands were run. Dead ends are kept in. Long output 
 
 | # | Command | Expected | Got | Concluded |
 |---|---|---|---|---|
-| 25 | `netsh advfirewall firewall delete rule name="Delivery Optimization (Outbound)" dir=out` | "Deleted 1 rule(s)." | [TODO] | [TODO] |
-| 26 | `netsh advfirewall firewall show rule name="Delivery Optimization (Outbound)"` | "No rules match the specified criteria." | [TODO] | [TODO] |
-| 27 | **Reboot** | | | |
-| 28 | `ping 10.0.2.2` | reply from the gateway | [TODO] | [TODO] |
-| 29 | `ping 8.8.8.8` | replies | [TODO] | [TODO] |
-| 30 | `nslookup google.com` | an IP address | [TODO] | [TODO] |
-| 31 | `Test-NetConnection google.com -Port 443` (stand-in for the shared folder) | TcpTestSucceeded True | [TODO] | [TODO] |
-| 32 | `Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True` | no output | [TODO] | [TODO: did the rule come back after the reboot?] |
-| 33 | `ipconfig /all` | the same address, gateway and DNS as in row 3 | [TODO] | [TODO] |
+| 25 | `netsh advfirewall firewall delete rule name="Delivery Optimization (Outbound)" dir=out` | "Deleted 1 rule(s)." | "No rules match the specified criteria." | Nothing was left to delete: the rule was already gone when this ran. [TODO: if an earlier delete printed "Deleted 1 rule(s).", add that as its own row before this one] |
+| 26 | `netsh advfirewall firewall show rule name="Delivery Optimization (Outbound)"` | "No rules match the specified criteria." | "No rules match the specified criteria." | The rule is no longer in the configuration |
+| 27 | **Reboot** | | [TODO: boot-time proof, saved as `evidence/win-boot-time.txt`] | [TODO: confirm that rows 28–33 were run after this restart] |
+| 28 | `ping 10.0.2.2` | reply from the gateway | 4/4 replies, <1 ms, 0% loss | The gateway is reachable with the rule deleted |
+| 29 | `ping 8.8.8.8` | replies | 4/4 replies, 82–84 ms (average 83 ms), 0% loss | The internet by IP works without the rule |
+| 30 | `nslookup google.com` | an IP address | Answer from 10.0.2.3 with several IPv6 and IPv4 addresses | Names resolve |
+| 31 | `Test-NetConnection google.com -Port 443` (stand-in for the shared folder) | TcpTestSucceeded True | TcpTestSucceeded True (RemoteAddress 142.251.14.100, source 10.0.2.15) | A connection to a website on the internet opens by name, which is our stand-in for the shared folder |
+| 32 | `Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True` | no output | "No matching MSFT_NetFirewallRule objects found by CIM query" (ObjectNotFound) | That error is how this command reports an empty result: there are no enabled outbound block rules, so the rule did not come back |
+| 33 | `ipconfig /all` | the same address, gateway and DNS as in row 3 | DHCP on; IPv4 10.0.2.15; mask 255.255.255.0; gateway 10.0.2.2; DHCP server 10.0.2.2; DNS 10.0.2.3; new lease obtained 19 Dec 2026 19:43. The interface number in the IPv6 addresses is now %4 (it was %3 in row 3) | The address setup is unchanged, so the fix did not touch it. The changed interface number does not affect the IPv4 settings.|
 
 The VM has one network adapter, so there was no second adapter to check.
