@@ -1,7 +1,7 @@
 # Ticket 3 — The intern cannot see the shared folder
 
 **Pair:** Tair Katranov and Aruzhan Amirgali
-**Who did which machine:** Windows guest : Tair. Ubuntu guest: Aruzhan.
+**Who did which machine:** Windows guest (host name Lab02): Tair. Ubuntu guest: Aruzhan.
 **Files:** [transcript-windows.md](transcript-windows.md) · [transcript-linux.md](transcript-linux.md) · [explanation.md](explanation.md) · [evidence/](evidence/)
 
 ## 1. What was asked
@@ -16,28 +16,30 @@ The message already narrows the problem down:
 
 - **"It was working on Friday"** means something changed on these machines. The office network itself did not break.
 - **"My machine is fine"** means the network works. The fault is local to the two new computers.
-- **"The internet is broken"** is too vague. On Windows, even the gateway did not answer; the name lookup failure was a consequence of blocked outbound traffic. On Ubuntu, the gateway and an internet IP answered, but name lookup timed out. The two machines had different faults.
+- **"The internet is broken"** is too vague, and it is not true of both machines in the same way. On Windows, even the gateway did not answer, and the failing name lookup was only a consequence of all outbound traffic being blocked. On Ubuntu, the gateway and an internet address answered, but name lookup timed out. The two machines had different faults.
 
 What was needed: each VM reaches its gateway and an address on the internet, resolves names, and still does so after a restart.
+
+What we assumed: the "shared folder" stands for any resource on the network (the brief says so). There is no real file server in the lab, so we used the gateway, an internet address and a name lookup as stand-ins.
 
 ## 3. What I did
 
 ### Windows guest (Lab02), done by Tair
 
-We worked from the bottom up and wrote each command into the transcript as we ran it.
+I worked from the bottom up and wrote each command into the transcript as I ran it.
 
 1. **Adapter.** The Ethernet adapter was enabled and connected, so the link was fine.
 2. **Address.** `ipconfig /all` showed a complete configuration: 10.0.2.15/24, gateway 10.0.2.2, DNS 10.0.2.3, DHCP on, lease obtained the same day. Addressing was not the problem.
 3. **Gateway and internet.** `ping 10.0.2.2` and `ping 8.8.8.8` both returned "General failure". Because the gateway is on our own subnet, the problem was on the machine itself and not in the office network or in DNS.
 4. **Layer 2 and routing.** `arp -a` had an entry for the gateway, so the machine could talk to the virtual network. `route print` showed a normal default route via 10.0.2.2 and no persistent routes. Routing was ruled out.
 5. **Names and TCP.** `nslookup google.com` timed out, and `Test-NetConnection 8.8.8.8 -Port 53` failed for TCP as well as ping. So it was not only ICMP, and DNS was only a victim.
-6. **Firewall.** The active profile was ON with the normal policy `BlockInbound,AllowOutbound`. That left a specific rule as the suspect. Filtering the active rules for enabled outbound blocks returned exactly one: **"Delivery Optimization (Outbound)"**.
+6. **Firewall.** The active profile was ON with the normal policy `BlockInbound,AllowOutbound`. That left a specific rule as the suspect. Filtering the active rules for enabled outbound blocks returned exactly one: **"Delivery Optimization (Outbound)"**. A full dump of the outbound rules (`win-fw-out.txt`, about 4,000 lines) confirms it is the only rule with `Action: Block`.
 
 **Root cause.** That rule is enabled on all profiles (Domain, Private, Public), direction Out, action Block, with local and remote address `Any`, protocol `Any` and no group. It blocks all outbound traffic from every program, including traffic to the gateway. Its name imitates a Windows feature, but it has no group and comes from a local setting, so it does not look like a built-in rule.
 
-**Proof of cause (temporary fix).** We disabled only that rule and repeated the same tests that had failed. The gateway ping (4/4), `ping 8.8.8.8` (4/4, about 83 ms) and `nslookup google.com` (an answer from 10.0.2.3) all succeeded.
+**Proof of cause (temporary fix).** I disabled only that rule and repeated the same tests that had failed. The gateway ping (4/4), `ping 8.8.8.8` (4/4, about 83 ms) and `nslookup google.com` (an answer from 10.0.2.3) all succeeded.
 
-**Fix.** We deleted the rule: `netsh advfirewall firewall delete rule name="Delivery Optimization (Outbound)" dir=out`. Deleted 1 rule(s). Ok.
+**Fix.** I deleted the rule with `netsh advfirewall firewall delete rule name="Delivery Optimization (Outbound)" dir=out`, which printed "Deleted 1 rule(s)." Running `show rule` for that name afterwards reported "No rules match the specified criteria."
 
 **After reboot.** The gateway ping (4/4), `ping 8.8.8.8` (4/4, about 83 ms) and `nslookup google.com` (an answer from 10.0.2.3) all succeeded.
 
@@ -58,25 +60,36 @@ I checked one layer at a time and recorded the commands, including checks that d
 
 **Fix.** I changed only the nameserver address in `/etc/netplan/00-installer-config.yaml` from `[10.255.255.53]` to `[1.1.1.1]`. `sudo netplan generate` completed without an error, then I ran `sudo netplan apply` and rebooted the VM. An attempt to read the file with plain `cat` produced `Permission denied`; `sudo cat` confirmed the saved value.
 
-**After reboot.** `resolvectl status` showed `1.1.1.1` as the current DNS server. `getent hosts google.com` returned four addresses, and `ping -c 4 8.8.8.8` got 4/4 replies. The DNS change survived the reboot. The gateway had been verified before the fix; the supplied after-reboot evidence does not include a second gateway ping or a separate shared-folder server test.
+**After reboot.** `resolvectl status` showed `1.1.1.1` as the current DNS server. `getent hosts google.com` returned four addresses, and `ping -c 4 8.8.8.8` got 4/4 replies. The DNS change survived the reboot. I did not repeat the gateway ping after the reboot, and I did not test a separate file server.
 
 **Second adapter.** `ip link` showed only `enp0s3` besides the loopback interface, so there was no second network adapter to check.
 
 ### Which shell made the fault easier to find
 
-On Windows, PowerShell was easier for the decisive step. `Get-NetFirewallRule` could filter the whole rule set down to enabled outbound block rules and returned a single suspicious rule, whereas `netsh advfirewall firewall show rule name=all` prints every rule and has to be searched by hand. CMD with `netsh` was easier for saving clean text evidence: in Windows PowerShell 5.1 `>` writes UTF-16, which `findstr` could not read. On Ubuntu, Bash made the DNS fault straightforward to isolate: `resolvectl status` displayed the active DNS server, `getent hosts` gave a direct name-resolution test, and `cat` exposed the persistent Netplan setting.
+On Windows, PowerShell was easier for the decisive step. `Get-NetFirewallRule` could filter the whole rule set down to enabled outbound block rules and returned a single suspicious rule, whereas `netsh advfirewall firewall show rule name=all` prints every rule and has to be searched by hand. CMD with `netsh` was easier for saving clean text evidence: in Windows PowerShell 5.1 `>` writes UTF-16, which `findstr` could not read.
+
+On Ubuntu, Bash made the DNS fault straightforward to isolate: `resolvectl status` displayed the active DNS server, `getent hosts` gave a direct name-resolution test, and `cat` exposed the persistent Netplan setting.
 
 ## 4. Evidence
+
+All files are in `evidence/`.
+
+### Windows
 
 | File | What it proves |
 |---|---|
 | `win-route-fault.txt` | The IPv4 route table during the fault: a normal default route via 10.0.2.2 on 10.0.2.15 and no persistent routes, so routing was not the cause. |
+| `win-fw-out.txt` | The full dump of the outbound firewall rules (about 4,000 lines, saved as UTF-16, which is why `findstr` could not search it). Only one rule in it has `Action: Block`: "Delivery Optimization (Outbound)". |
 | `win-fw-block-rules.txt` | The only enabled outbound block rule in the active firewall configuration is "Delivery Optimization (Outbound)", profile Any. |
 | `win-fw-rule-details.txt` | The rule's details: enabled, direction Out, action Block, profiles Domain, Private and Public, local IP Any, remote IP Any, protocol Any, no grouping, source Local Setting. |
 | `win-after-disable1.txt` | With only that rule disabled, the gateway answers: 4/4 replies, 0% loss. |
 | `win-after-disable2.txt` | With the rule disabled, `ping 8.8.8.8` gets 4/4 replies, about 83 ms. |
 | `win-after-disable3.txt` | With the rule disabled, `nslookup google.com` resolves through 10.0.2.3. |
-| `win-fw-out.txt` | The first outbound-rule dump, saved in UTF-16; this led to the unsuccessful `findstr` search recorded as a dead end. |
+
+### Ubuntu
+
+| File | What it proves |
+|---|---|
 | `linux-ip-link.txt` | `enp0s3` was up and had a working link. |
 | `linux-ip-addr.txt` | Ubuntu had `192.168.56.36/16` on `enp0s3`. |
 | `linux-ip-route.txt` | A default route via `192.168.0.1` existed. |
@@ -93,17 +106,21 @@ On Windows, PowerShell was easier for the decisive step. `Get-NetFirewallRule` c
 
 ## 5. What I would do differently
 
+### Windows
+
 Dead ends, all recorded in the Windows transcript:
 
-- **A typing mistake in `netsh`.** I left out the word `firewall` in `netsh advfirewall show rule ...`, got "command was not found", and the error text was saved into the evidence file.
+- **A typing mistake in `netsh`.** I left out the word `firewall` in `netsh advfirewall show rule ...`, got "command was not found", and the error text was saved into the output file before I reran the command correctly.
 - **`findstr` on a UTF-16 file.** The file saved with PowerShell's `>` could not be searched. I should have used CMD or `Out-File -Encoding utf8` from the start.
 - **A wrong PowerShell command.** `Get-NetFirewallRule -DisplayName ... -Action Block` failed with AmbiguousParameterSet, so the variable stayed empty and the commands after it failed with null errors. Filtering with `Where-Object` fixed it.
 
-The one that cost the most time was `netsh advfirewall firewall show rule name=all dir=out verbose > evidence\win-fw-out.txt` took me about an hour to search through.
+The dead end that cost the most time was the full outbound-rule dump (`netsh advfirewall firewall show rule name=all dir=out verbose > evidence\win-fw-out.txt`, about 4,000 lines): it took me about an hour to search through.
 
 Next time, when a ping to the gateway fails with "General failure" while `ipconfig` and `route print` look correct, I would go straight to the outbound firewall rules (enabled block rules in `Get-NetFirewallRule`) before looking at DNS.
 
-On Ubuntu, `tracepath 8.8.8.8` took time but did not locate the fault; a direct gateway ping and an IP ping answered the more useful questions. I also tried plain `cat` on a root-owned Netplan file and got `Permission denied`, then repeated it with `sudo`. Next time, once the gateway and an internet IP answer but a name does not, I would check `resolvectl status`, test the configured DNS, and inspect Netplan earlier.
+### Ubuntu
+
+`tracepath 8.8.8.8` took time but did not locate the fault; a direct gateway ping and an IP ping answered the more useful questions. I also tried plain `cat` on a root-owned Netplan file and got `Permission denied`, then repeated it with `sudo`. Next time, once the gateway and an internet address answer but a name does not, I would check `resolvectl status`, test the configured DNS, and inspect Netplan earlier.
 
 ---
 
