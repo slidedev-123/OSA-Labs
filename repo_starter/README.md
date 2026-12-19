@@ -42,7 +42,7 @@ Week __ — `____` : [tools/____.md](tools/)
 
 | Assignment | Tool | What for |
 |------------|------|----------|
-| | | |
+| Ticket 3| Claude LLM|Misc questions, assembling the README|
 
 > Declaring this costs nothing. Not declaring it, when it comes up at the
 > defence, costs the assignment.
