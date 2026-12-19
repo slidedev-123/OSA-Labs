@@ -16,7 +16,7 @@ The message already narrows the problem down:
 
 - **"It was working on Friday"** means something changed on these machines. The office network itself did not break.
 - **"My machine is fine"** means the network works. The fault is local to the two new computers.
-- **"The internet is broken"** is too vague. On the Windows machine the symptoms were much wider than the internet: even the gateway on our own subnet did not answer. The failing name lookup was the most visible symptom, but it was a consequence and not the cause.
+- **"The internet is broken"** is too vague. On Windows, even the gateway did not answer; the name lookup failure was a consequence of blocked outbound traffic. On Ubuntu, the gateway and an internet IP answered, but name lookup timed out. The two machines had different faults.
 
 What was needed: each VM reaches its gateway and an address on the internet, resolves names, and still does so after a restart.
 
@@ -45,11 +45,26 @@ We worked from the bottom up and wrote each command into the transcript as we ra
 
 ### Ubuntu guest, done by Aruzhan
 
-[TODO: path through the layers, root cause, temporary fix, permanent fix, after-reboot check.]
+I checked one layer at a time and recorded the commands, including checks that did not lead to the answer, in [the Linux transcript](transcript-linux.md).
+
+1. **Adapter and address.** `ip link` showed `enp0s3` as `UP,LOWER_UP`. `ip addr` showed `192.168.56.36/16`, so the adapter was connected and had an IPv4 address.
+2. **Route and gateway.** `ip route` showed a default route via `192.168.0.1`. `ping -c 4 192.168.0.1` got 4/4 replies, and `ip neigh` listed that gateway as `REACHABLE`. The local path to the gateway worked.
+3. **Internet by IP.** `ping -c 4 8.8.8.8` got 4/4 replies. Internet connectivity by IP worked even while names failed. `tracepath 8.8.8.8` ended with `Too many hops`; this was a dead end and did not identify the fault.
+4. **Name resolution.** `getent hosts google.com` returned no output twice, and `resolvectl query google.com` timed out. `resolvectl status` showed the upstream DNS server as `10.255.255.53`. `/etc/resolv.conf` pointed to `127.0.0.53`, which is the normal local stub for `systemd-resolved`, not the upstream server.
+
+**Root cause.** `/etc/netplan/00-installer-config.yaml` had `dhcp4: true` but also `dhcp4-overrides: use-dns: false` and `nameservers: addresses: [10.255.255.53]`. This made Ubuntu ignore DNS supplied by DHCP and use the manually configured server, which timed out. The address, route and IP connectivity were not the fault.
+
+**Proof of cause (temporary fix).** I ran `sudo resolvectl dns enp0s3 1.1.1.1`. Then the same `getent hosts google.com` check that had failed returned four addresses. This isolated the problem to the DNS configuration without changing the persistent file yet.
+
+**Fix.** I changed only the nameserver address in `/etc/netplan/00-installer-config.yaml` from `[10.255.255.53]` to `[1.1.1.1]`. `sudo netplan generate` completed without an error, then I ran `sudo netplan apply` and rebooted the VM. An attempt to read the file with plain `cat` produced `Permission denied`; `sudo cat` confirmed the saved value.
+
+**After reboot.** `resolvectl status` showed `1.1.1.1` as the current DNS server. `getent hosts google.com` returned four addresses, and `ping -c 4 8.8.8.8` got 4/4 replies. The DNS change survived the reboot. The gateway had been verified before the fix; the supplied after-reboot evidence does not include a second gateway ping or a separate shared-folder server test.
+
+**Second adapter.** `ip link` showed only `enp0s3` besides the loopback interface, so there was no second network adapter to check.
 
 ### Which shell made the fault easier to find
 
-[TODO: complete after the Linux side.] On Windows, PowerShell was easier for the decisive step. `Get-NetFirewallRule` could filter the whole rule set down to enabled outbound block rules and returned a single suspicious rule, whereas `netsh advfirewall firewall show rule name=all` prints every rule and has to be searched by hand. CMD with `netsh` was easier for saving clean text evidence: in Windows PowerShell 5.1 `>` writes UTF-16, which `findstr` could not read.
+On Windows, PowerShell was easier for the decisive step. `Get-NetFirewallRule` could filter the whole rule set down to enabled outbound block rules and returned a single suspicious rule, whereas `netsh advfirewall firewall show rule name=all` prints every rule and has to be searched by hand. CMD with `netsh` was easier for saving clean text evidence: in Windows PowerShell 5.1 `>` writes UTF-16, which `findstr` could not read. On Ubuntu, Bash made the DNS fault straightforward to isolate: `resolvectl status` displayed the active DNS server, `getent hosts` gave a direct name-resolution test, and `cat` exposed the persistent Netplan setting.
 
 ## 4. Evidence
 
@@ -61,6 +76,20 @@ We worked from the bottom up and wrote each command into the transcript as we ra
 | `win-after-disable1.txt` | With only that rule disabled, the gateway answers: 4/4 replies, 0% loss. |
 | `win-after-disable2.txt` | With the rule disabled, `ping 8.8.8.8` gets 4/4 replies, about 83 ms. |
 | `win-after-disable3.txt` | With the rule disabled, `nslookup google.com` resolves through 10.0.2.3. |
+| `win-fw-out.txt` | The first outbound-rule dump, saved in UTF-16; this led to the unsuccessful `findstr` search recorded as a dead end. |
+| `linux-ip-link.txt` | `enp0s3` was up and had a working link. |
+| `linux-ip-addr.txt` | Ubuntu had `192.168.56.36/16` on `enp0s3`. |
+| `linux-ip-route.txt` | A default route via `192.168.0.1` existed. |
+| `linux-tracepath.txt` | The tracepath dead end: `Too many hops` did not establish the cause. |
+| `linux-ping-gateway.txt` | The gateway answered 4/4 pings before the fix. |
+| `linux-ip-neigh.txt` | The gateway appeared as `REACHABLE`. |
+| `linux-ping-ip.txt` | `8.8.8.8` answered 4/4 pings while DNS was failing. |
+| `linux-resolvectl-status.txt` | The upstream DNS server during the fault was `10.255.255.53`. |
+| `linux-resolv-conf.txt` | `/etc/resolv.conf` used the normal local `127.0.0.53` stub. |
+| `linux-getent-temporary.txt` | Name resolution worked after temporarily switching the DNS server to `1.1.1.1`. |
+| `linux-dns-after-reboot.txt` | The active DNS server was still `1.1.1.1` after reboot. |
+| `linux-getent-after-reboot.txt` | `google.com` resolved after reboot. |
+| `linux-ping-after-reboot.txt` | Internet connectivity by IP remained working after reboot. |
 
 ## 5. What I would do differently
 
@@ -73,6 +102,8 @@ Dead ends, all recorded in the Windows transcript:
 The one that cost the most time was `netsh advfirewall firewall show rule name=all dir=out verbose > evidence\win-fw-out.txt` took me about an hour to search through.
 
 Next time, when a ping to the gateway fails with "General failure" while `ipconfig` and `route print` look correct, I would go straight to the outbound firewall rules (enabled block rules in `Get-NetFirewallRule`) before looking at DNS.
+
+On Ubuntu, `tracepath 8.8.8.8` took time but did not locate the fault; a direct gateway ping and an IP ping answered the more useful questions. I also tried plain `cat` on a root-owned Netplan file and got `Permission denied`, then repeated it with `sudo`. Next time, once the gateway and an internet IP answer but a name does not, I would check `resolvectl status`, test the configured DNS, and inspect Netplan earlier.
 
 ---
 
