@@ -61,9 +61,6 @@ We worked from the bottom up and wrote each command into the transcript as we ra
 | `win-after-disable1.txt` | With only that rule disabled, the gateway answers: 4/4 replies, 0% loss. |
 | `win-after-disable2.txt` | With the rule disabled, `ping 8.8.8.8` gets 4/4 replies, about 83 ms. |
 | `win-after-disable3.txt` | With the rule disabled, `nslookup google.com` resolves through 10.0.2.3. |
-| `win-fw-out.txt` | [TODO: describe, or drop if it is not needed. It is the first attempt at dumping outbound rules and was saved in UTF-16.] |
-
-[TODO: add the before-fault ping files, the after-reboot files, and the Linux evidence.]
 
 ## 5. What I would do differently
 
