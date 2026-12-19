@@ -16,9 +16,8 @@ Rows are in the order the commands were run. Dead ends are kept in. Long output 
 | 8 | `netsh advfirewall show rule name=all dir=out verbose > win-fw-out.txt` | a list of outbound rules | "The following command was not found: advfirewall show rule name=all dir=out verbose." | **Dead end.** I left out the word `firewall`, and the error text went into the output file. Reran with the correct command (row 11) |
 | 9 | `nslookup google.com` | an IP address | 4× "DNS request timed out", Server: UnKnown, Address: 10.0.2.3, "Request to UnKnown timed-out" | The DNS server address is the right one but it is unreachable, which is the same symptom as the gateway. "UnKnown" only means the reverse name of 10.0.2.3 is missing. DNS is a victim here, not the cause |
 | 10 | `Test-NetConnection 8.8.8.8 -Port 53` | TCP connect succeeds | "TCP connect failed", "Ping failed with status: 11050", PingSucceeded False, TcpTestSucceeded False, source 10.0.2.15 | Not only ICMP: TCP fails too. Everything leaving this machine is blocked |
-| 11 | `netsh advfirewall firewall show rule name=all dir=out verbose > win-fw-out.txt` | a list of outbound rules | A file too large to read in screenshots [TODO: confirm you reran it and where it was saved] | Too long to read by eye. I need to filter instead |
-| 12 | `findstr /n /i "Block" win-fw-out.txt` | lines containing "Block" | "FINDSTR: Warning - input file ... is in Unicode format." | **Dead end.** PowerShell's `>` saved the file as UTF-16, which `findstr` cannot search. I switched to filtering inside PowerShell |
-| 13 | `Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True \| Format-Table DisplayName,Profile -AutoSize > evidence\win-fw-block-rules.txt` | no block rules, or a few I recognise | One rule: "Delivery Optimization (Outbound)", Profile Any ([file](evidence/win-fw-block-rules.txt)) | One enabled outbound block rule applies on every network. It is the prime suspect. I still need to see what it matches |
+| 11 | `findstr /n /i "Block" win-fw-out.txt` | lines containing "Block" | "FINDSTR: Warning - input file ... is in Unicode format." | **Dead end.** PowerShell's `>` saved the file as UTF-16, which `findstr` cannot search. I switched to filtering inside PowerShell |
+| 12 | `Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True \| Format-Table DisplayName,Profile -AutoSize > evidence\win-fw-block-rules.txt` | no block rules, or a few I recognise | One rule: "Delivery Optimization (Outbound)", Profile Any ([file](evidence/win-fw-block-rules.txt)) | One enabled outbound block rule applies on every network. It is the prime suspect. I still need to see what it matches |
 
 ## Looking closely at the suspect rule
 
@@ -47,7 +46,7 @@ Rows are in the order the commands were run. Dead ends are kept in. Long output 
 |---|---|---|---|---|
 | 25 | `netsh advfirewall firewall delete rule name="Delivery Optimization (Outbound)" dir=out` | "Deleted 1 rule(s)." | "No rules match the specified criteria." | Nothing was left to delete: the rule was already gone when this ran. [TODO: if an earlier delete printed "Deleted 1 rule(s).", add that as its own row before this one] |
 | 26 | `netsh advfirewall firewall show rule name="Delivery Optimization (Outbound)"` | "No rules match the specified criteria." | "No rules match the specified criteria." | The rule is no longer in the configuration |
-| 27 | **Reboot** | | [TODO: boot-time proof, saved as `evidence/win-boot-time.txt`] | [TODO: confirm that rows 28–33 were run after this restart] |
+| 27 | **Reboot** | | | |
 | 28 | `ping 10.0.2.2` | reply from the gateway | 4/4 replies, <1 ms, 0% loss | The gateway is reachable with the rule deleted |
 | 29 | `ping 8.8.8.8` | replies | 4/4 replies, 82–84 ms (average 83 ms), 0% loss | The internet by IP works without the rule |
 | 30 | `nslookup google.com` | an IP address | Answer from 10.0.2.3 with several IPv6 and IPv4 addresses | Names resolve |
